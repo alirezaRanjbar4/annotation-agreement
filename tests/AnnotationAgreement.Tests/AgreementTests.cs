@@ -1,0 +1,106 @@
+using AnnotationAgreement;
+using System.Text.Json;
+
+namespace AnnotationAgreement.Tests;
+
+public sealed class AgreementTests
+{
+    [Fact]
+    public void ComputesNominalKappaFromPairedRowsOnly()
+    {
+        Annotation[] rows =
+        [
+            new("1", "yes", "yes"), new("2", "yes", "no"),
+            new("3", "no", "no"), new("4", "no", "no"),
+            new("5", "yes", null), new("6", null, "yes"), new("7", null, null)
+        ];
+        var report = Agreement.Audit(rows);
+        Assert.Equal(7, report.Total);
+        Assert.Equal(4, report.Paired);
+        Assert.Equal(1, report.OnlyA);
+        Assert.Equal(1, report.OnlyB);
+        Assert.Equal(1, report.Neither);
+        Assert.Equal(3, report.Agreements);
+        Assert.Equal(1, report.Disagreements);
+        Assert.Equal(0.75, report.ObservedAgreement!.Value, 8);
+        Assert.Equal(0.5, report.ExpectedAgreement!.Value, 8);
+        Assert.Equal(0.5, report.CohensKappa!.Value, 8);
+        Assert.Equal(4, report.Matrix.Sum(cell => cell.Count));
+        Assert.Equal("2", Assert.Single(Agreement.Disagreements(rows)).Id);
+    }
+
+    [Fact]
+    public void UndefinedKappaIsNullWhenChanceAgreementIsOne()
+    {
+        var report = Agreement.Audit([new("1", "same", "same")]);
+        Assert.Equal(1, report.ObservedAgreement);
+        Assert.Equal(1, report.ExpectedAgreement);
+        Assert.Null(report.CohensKappa);
+    }
+
+    [Fact]
+    public void NoPairedRowsHasNoAgreementMetrics()
+    {
+        var report = Agreement.Audit([new("1", null, "x"), new("2", null, null)]);
+        Assert.Null(report.ObservedAgreement);
+        Assert.Null(report.ExpectedAgreement);
+        Assert.Null(report.CohensKappa);
+        Assert.Empty(report.Matrix);
+    }
+
+    [Fact]
+    public void KappaCanBeNegative()
+    {
+        var report = Agreement.Audit([new("1", "a", "b"), new("2", "b", "a")]);
+        Assert.Equal(-1, report.CohensKappa);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{\"id\":\"x\",\"annotatorA\":\"a\"}")]
+    [InlineData("{\"id\":\"x\",\"id\":\"y\",\"annotatorA\":\"a\",\"annotatorB\":null}")]
+    [InlineData("{\"id\":\"x\",\"annotatorA\":\" a\",\"annotatorB\":null}")]
+    [InlineData("{\"id\":\"x\",\"annotatorA\":4,\"annotatorB\":null}")]
+    [InlineData("{\"id\":\"x\",\"annotatorA\":null,\"annotatorB\":null,\"text\":\"private\"}")]
+    [InlineData("{\"id\":\"x\",\"annotatorA\":null,\"annotatorB\":null}\n{\"id\":\"x\",\"annotatorA\":null,\"annotatorB\":null}")]
+    [InlineData("{\"id\":\"\\uD800\",\"annotatorA\":null,\"annotatorB\":null}")]
+    public void RejectsInvalidInput(string input)
+    {
+        Assert.Throws<InvalidDataException>(() => Dataset.Read(new StringReader(input)));
+    }
+
+    [Fact]
+    public void ReviewRespectsLimitAndPreservesInputOrder()
+    {
+        const string input = "{\"id\":\"2\",\"annotatorA\":\"a\",\"annotatorB\":\"b\"}\n" +
+            "{\"id\":\"1\",\"annotatorA\":\"b\",\"annotatorB\":\"a\"}";
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(0, Cli.Run(["review", "-", "--limit", "1"], new StringReader(input), output, error));
+        using var json = JsonDocument.Parse(output.ToString());
+        Assert.Equal("2", json.RootElement.GetProperty("id").GetString());
+        Assert.Empty(error.ToString());
+    }
+
+    [Fact]
+    public void InvalidInputProducesNoPartialReport()
+    {
+        const string input = "{\"id\":\"1\",\"annotatorA\":\"a\",\"annotatorB\":\"b\"}\ninvalid";
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(2, Cli.Run(["review", "-"], new StringReader(input), output, error));
+        Assert.Empty(output.ToString());
+        Assert.Contains("Line 2", error.ToString());
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("100001")]
+    public void RejectsInvalidReviewLimits(string limit)
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(2, Cli.Run(["review", "-", "--limit", limit], new StringReader(""), output, error));
+    }
+}

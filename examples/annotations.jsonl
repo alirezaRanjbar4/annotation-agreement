@@ -1,0 +1,5 @@
+{"id":"sample-001","annotatorA":"positive","annotatorB":"positive"}
+{"id":"sample-002","annotatorA":"negative","annotatorB":"negative"}
+{"id":"sample-003","annotatorA":"positive","annotatorB":"negative"}
+{"id":"sample-004","annotatorA":null,"annotatorB":"positive"}
+{"id":"sample-005","annotatorA":null,"annotatorB":null}

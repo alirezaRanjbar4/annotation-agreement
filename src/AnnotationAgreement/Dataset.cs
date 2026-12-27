@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 
 namespace AnnotationAgreement;
@@ -15,13 +16,11 @@ public static class Dataset
         var rows = new List<Annotation>();
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var labels = new HashSet<string>(StringComparer.Ordinal);
-        string? line;
         var lineNumber = 0;
-        while ((line = reader.ReadLine()) is not null)
+        foreach (var line in ReadLines(reader))
         {
             lineNumber++;
             if (lineNumber > MaxRows) throw Invalid(lineNumber, "row limit exceeded");
-            if (line.Length > MaxLineLength) throw Invalid(lineNumber, "line length limit exceeded");
             try
             {
                 using var document = JsonDocument.Parse(line);
@@ -51,6 +50,35 @@ public static class Dataset
         }
         if (rows.Count == 0) throw Invalid(1, "empty dataset");
         return rows;
+    }
+
+    private static IEnumerable<string> ReadLines(TextReader reader)
+    {
+        var line = new StringBuilder();
+        var buffer = new char[4096];
+        var lineNumber = 1;
+        var afterCarriageReturn = false;
+        int read;
+        while ((read = reader.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            for (var i = 0; i < read; i++)
+            {
+                var ch = buffer[i];
+                var skip = afterCarriageReturn && ch == '\n';
+                afterCarriageReturn = ch == '\r';
+                if (skip) continue;
+                if (ch is '\n' or '\r')
+                {
+                    yield return line.ToString();
+                    line.Clear();
+                    lineNumber++;
+                    continue;
+                }
+                if (line.Length == MaxLineLength) throw Invalid(lineNumber, "line length limit exceeded");
+                line.Append(ch);
+            }
+        }
+        if (line.Length > 0) yield return line.ToString();
     }
 
     private static string? ReadString(JsonElement value, int line, string name, int maxLength, bool nullable)

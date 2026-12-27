@@ -23,7 +23,7 @@ dotnet tool install --global AnnotationAgreement.Tool --version 0.1.0 --add-sour
 annotation-agreement --version
 ```
 
-The tool requires a .NET 10 runtime. Use `-` as the input path to read UTF-8 JSONL from standard input.
+The tool requires a .NET 10 runtime. Use `-` as the input path to read UTF-8 JSONL from standard input. The source reader accepts an optional UTF-8 BOM and rejects malformed bytes and UTF-16. It enforces the line limit while reading, including on standard input.
 
 ## Input and output
 
@@ -39,7 +39,7 @@ Each line must be an object with exactly three properties. Labels are case sensi
 - `review` prints paired disagreements in input order, up to 100 by default. Set `--limit N` to change the limit. Missing labels are excluded.
 - Exit 0 means success. Exit 2 means invalid arguments, input or file access. Disagreement itself does not change the exit code.
 
-Kappa is computed on paired labels only as (observed agreement − expected agreement) / (1 − expected agreement). It is null when no paired labels exist or expected agreement is 1. This is unweighted nominal kappa for two annotators. It does not measure label correctness, handle multilabel data or adjudicate decisions automatically.
+Kappa is computed on paired labels only as (observed agreement − expected agreement) / (1 − expected agreement). The implementation computes the numerator and denominator from integer counts before dividing, preserving precision when one label dominates. It is null when no paired labels exist or expected agreement is 1. This is unweighted nominal kappa for two annotators. It does not measure label correctness, handle multilabel data or adjudicate decisions automatically.
 
 Review output includes IDs and labels. Choose IDs suitable for sharing before exporting it. Inputs are read locally and never modified.
 

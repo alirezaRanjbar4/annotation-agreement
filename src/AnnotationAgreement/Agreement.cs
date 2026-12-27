@@ -41,8 +41,12 @@ public static class Agreement
         if (paired > 0)
         {
             observed = (double)agreements / paired;
-            expected = labels.Sum(x => (double)x.AnnotatorA * x.AnnotatorB) / ((double)paired * paired);
-            if (expected.Value < 1.0) kappa = (observed.Value - expected.Value) / (1.0 - expected.Value);
+            // Keep the numerator and denominator exact until division, even for rare labels.
+            var possible = (long)paired * paired;
+            var chance = labels.Sum(x => (long)x.AnnotatorA * x.AnnotatorB);
+            expected = (double)chance / possible;
+            if (chance < possible)
+                kappa = (double)((long)agreements * paired - chance) / (possible - chance);
         }
         return new AuditReport(rows.Count, paired, onlyA, onlyB, neither, agreements,
             paired - agreements, observed, expected, kappa, labels, matrix);

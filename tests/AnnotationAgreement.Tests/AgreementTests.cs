@@ -6,6 +6,57 @@ namespace AnnotationAgreement.Tests;
 public sealed class AgreementTests
 {
     [Fact]
+    public void RareLabelsDoNotLosePrecisionNearPerfectChanceAgreement()
+    {
+        const int n = Dataset.MaxRows;
+        var rows = Enumerable.Repeat(new Annotation("item", "a", "a"), n).ToArray();
+        rows[^2] = new("left", "a", "b");
+        rows[^1] = new("right", "b", "a");
+        Assert.Equal(-1.0 / (n - 1), Agreement.Audit(rows).CohensKappa!.Value);
+    }
+
+    [Fact]
+    public void OversizeLineStopsBeforeReadingTheWholeRecord()
+    {
+        using var input = new StringReader(new string('x', 200_000));
+        var error = Assert.Throws<InvalidDataException>(() => Dataset.Read(input));
+        Assert.Contains("Line 1", error.Message);
+        Assert.NotEqual(-1, input.Peek());
+    }
+
+    [Theory]
+    [InlineData("\r")]
+    [InlineData("\r\n")]
+    [InlineData("\n")]
+    public void AcceptsALineAtTheLimitWithAllLineEndings(string end)
+    {
+        const string first = """{"id":"a","annotatorA":"x","annotatorB":null}""";
+        const string second = """{"id":"b","annotatorA":"x","annotatorB":"y"}""";
+        var text = first.PadRight(65_536) + end + second + end;
+        Assert.Equal(2, Dataset.Read(new StringReader(text)).Count);
+    }
+
+    [Fact]
+    public void FileInputAcceptsUtf8BomAndRejectsUtf16()
+    {
+        const string row = """{"id":"a","annotatorA":"برچسب","annotatorB":"x"}""";
+        var path = Path.GetTempFileName();
+        try
+        {
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            File.WriteAllText(path, row, new System.Text.UTF8Encoding(true));
+            Assert.Equal(0, Cli.Run(["validate", path], TextReader.Null, output, error));
+            output.GetStringBuilder().Clear();
+            File.WriteAllText(path, row, System.Text.Encoding.Unicode);
+            Assert.Equal(2, Cli.Run(["validate", path], TextReader.Null, output, error));
+            Assert.Empty(output.ToString());
+            Assert.DoesNotContain(path, error.ToString());
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void ComputesNominalKappaFromPairedRowsOnly()
     {
         Annotation[] rows =

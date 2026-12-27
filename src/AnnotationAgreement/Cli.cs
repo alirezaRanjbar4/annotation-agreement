@@ -9,6 +9,9 @@ public static class Cli
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private const string Usage = "Usage: annotation-agreement validate|audit|review <file.jsonl|-> [--limit N]";
 
+    internal static StreamReader OpenInput(Stream stream) =>
+        new(stream, new UTF8Encoding(true, true), detectEncodingFromByteOrderMarks: false);
+
     public static int Run(string[] args, TextReader input, TextWriter output, TextWriter error)
     {
         if (args.Length == 1 && args[0] == "--help") { output.WriteLine(Usage); return 0; }
@@ -34,7 +37,7 @@ public static class Cli
 
         try
         {
-            using var file = args[1] == "-" ? null : new StreamReader(args[1], new UTF8Encoding(false, true));
+            using var file = args[1] == "-" ? null : OpenInput(File.OpenRead(args[1]));
             var rows = Dataset.Read(file ?? input);
             if (args[0] == "validate")
                 output.WriteLine(JsonSerializer.Serialize(new { valid = true, rows = rows.Count }, JsonOptions));
@@ -45,9 +48,14 @@ public static class Cli
                     output.WriteLine(JsonSerializer.Serialize(row, JsonOptions));
             return 0;
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
+        catch (InvalidDataException ex)
         {
             error.WriteLine(ex.Message);
+            return 2;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            error.WriteLine("Unable to read the input. Check the path, permissions and UTF-8 encoding.");
             return 2;
         }
     }

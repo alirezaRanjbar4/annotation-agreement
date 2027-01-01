@@ -36,6 +36,42 @@ public sealed class AgreementTests
         Assert.Equal(2, Dataset.Read(new StringReader(text)).Count);
     }
 
+    [Theory]
+    [InlineData("audit", "C328")]
+    [InlineData("audit", "E282")]
+    [InlineData("audit", "C0AF")]
+    [InlineData("review", "C328")]
+    [InlineData("review", "E282")]
+    [InlineData("review", "C0AF")]
+    public void MalformedUtf8AfterValidRowProducesNoPartialOutput(string command, string invalidHex)
+    {
+        const string row = """{"id":"a","annotatorA":"yes","annotatorB":"no"}""";
+        var bytes = System.Text.Encoding.UTF8.GetBytes(row.PadRight(8192) + "\n")
+            .Concat(Convert.FromHexString(invalidHex)).ToArray();
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(path, bytes);
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            Assert.Equal(2, Cli.Run([command, path], TextReader.Null, output, error));
+            Assert.Empty(output.ToString());
+            Assert.Contains("UTF-8", error.ToString());
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void ReadsCrLfAcrossBufferBoundary()
+    {
+        const string first = """{"id":"a","annotatorA":"yes","annotatorB":null}""";
+        const string second = """{"id":"b","annotatorA":null,"annotatorB":"no"}""";
+        var input = first.PadRight(4095) + "\r\n" + second;
+        var rows = Dataset.Read(new StringReader(input));
+        Assert.Equal(2, rows.Count);
+        Assert.Equal("a", rows[0].Id);
+        Assert.Equal("b", rows[1].Id);
+    }
     [Fact]
     public void FileInputAcceptsUtf8BomAndRejectsUtf16()
     {
